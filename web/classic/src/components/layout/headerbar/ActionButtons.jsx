@@ -52,11 +52,7 @@ const ActionButtons = ({
 
       <ThemeToggle theme={theme} onThemeToggle={onThemeToggle} t={t} />
 
-      <LanguageSelector
-        currentLang={currentLang}
-        onLanguageChange={onLanguageChange}
-        t={t}
-      />
+      {/* AdaCode: 默认简体中文，隐藏语言选择器 */}
 
       <UserArea
         userState={userState}

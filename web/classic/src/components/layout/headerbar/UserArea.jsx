@@ -17,18 +17,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar, Button, Dropdown, Typography } from '@douyinfe/semi-ui';
 import { ChevronDown } from 'lucide-react';
 import {
   IconExit,
-  IconUserSetting,
+  IconLock,
   IconCreditCard,
   IconKey,
 } from '@douyinfe/semi-icons';
-import { stringToColor } from '../../../helpers';
+import { API, showError, showSuccess, stringToColor } from '../../../helpers';
 import SkeletonWrapper from '../components/SkeletonWrapper';
+import ChangePasswordModal from '../../settings/personal/modals/ChangePasswordModal';
 
 const UserArea = ({
   userState,
@@ -40,6 +41,53 @@ const UserArea = ({
   t,
 }) => {
   const dropdownRef = useRef(null);
+
+  // AdaCode: 内嵌"修改密码"弹窗，取代原"个人设置"入口
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
+  const [passwordInputs, setPasswordInputs] = useState({
+    original_password: '',
+    set_new_password: '',
+    set_new_password_confirmation: '',
+  });
+
+  const handlePasswordInputChange = (name, value) => {
+    setPasswordInputs((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const changePassword = async () => {
+    if (passwordInputs.set_new_password === '') {
+      showError(t('请输入新密码！'));
+      return;
+    }
+    if (passwordInputs.original_password === passwordInputs.set_new_password) {
+      showError(t('新密码需要和原密码不一致！'));
+      return;
+    }
+    if (
+      passwordInputs.set_new_password !==
+      passwordInputs.set_new_password_confirmation
+    ) {
+      showError(t('两次输入的密码不一致！'));
+      return;
+    }
+    const res = await API.put(`/api/user/self`, {
+      original_password: passwordInputs.original_password,
+      password: passwordInputs.set_new_password,
+    });
+    const { success, message } = res.data;
+    if (success) {
+      showSuccess(t('密码修改成功！'));
+      setPasswordInputs({
+        original_password: '',
+        set_new_password: '',
+        set_new_password_confirmation: '',
+      });
+    } else {
+      showError(message);
+    }
+    setShowChangePasswordModal(false);
+  };
+
   if (isLoading) {
     return (
       <SkeletonWrapper
@@ -53,6 +101,7 @@ const UserArea = ({
 
   if (userState.user) {
     return (
+      <>
       <div className='relative' ref={dropdownRef}>
         <Dropdown
           position='bottomRight'
@@ -61,16 +110,16 @@ const UserArea = ({
             <Dropdown.Menu className='!bg-semi-color-bg-overlay !border-semi-color-border !shadow-lg !rounded-lg dark:!bg-gray-700 dark:!border-gray-600'>
               <Dropdown.Item
                 onClick={() => {
-                  navigate('/console/personal');
+                  setShowChangePasswordModal(true);
                 }}
                 className='!px-3 !py-1.5 !text-sm !text-semi-color-text-0 hover:!bg-semi-color-fill-1 dark:!text-gray-200 dark:hover:!bg-blue-500 dark:hover:!text-white'
               >
                 <div className='flex items-center gap-2'>
-                  <IconUserSetting
+                  <IconLock
                     size='small'
                     className='text-gray-500 dark:text-gray-400'
                   />
-                  <span>{t('个人设置')}</span>
+                  <span>{t('修改密码')}</span>
                 </div>
               </Dropdown.Item>
               <Dropdown.Item
@@ -140,6 +189,16 @@ const UserArea = ({
           </Button>
         </Dropdown>
       </div>
+      <ChangePasswordModal
+        t={t}
+        showChangePasswordModal={showChangePasswordModal}
+        setShowChangePasswordModal={setShowChangePasswordModal}
+        inputs={passwordInputs}
+        handleInputChange={handlePasswordInputChange}
+        changePassword={changePassword}
+        turnstileEnabled={false}
+      />
+      </>
     );
   } else {
     const showRegisterButton = !isSelfUseMode;

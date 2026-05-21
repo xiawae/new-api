@@ -45,6 +45,7 @@ i18n
       ja: jaTranslation,
       vi: viTranslation,
     },
+    lng: 'zh-CN',
     fallbackLng: 'zh-CN',
     nsSeparator: false,
     interpolation: {

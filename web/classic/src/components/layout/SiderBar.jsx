@@ -129,11 +129,7 @@ const SiderBar = ({ onNavigate = () => {} }) => {
         itemKey: 'topup',
         to: '/topup',
       },
-      {
-        text: t('个人设置'),
-        itemKey: 'personal',
-        to: '/personal',
-      },
+      // AdaCode: 隐藏侧边栏"个人设置"入口（仅从账号下拉的"修改密码"进入）
     ];
 
     // 根据配置过滤项目

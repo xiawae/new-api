@@ -382,12 +382,6 @@ const OtherSetting = () => {
                     >
                       {t('检查更新')}
                     </Button>
-                    <Button
-                      onClick={switchToDefaultFrontend}
-                      loading={loadingInput['FrontendTheme']}
-                    >
-                      {t('切换到新版前端')}
-                    </Button>
                   </Space>
                 </Col>
               </Row>

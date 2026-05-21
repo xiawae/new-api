@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80" role="img" aria-label="adacode logo">
+  <title>adacode</title>
+  <path d="M 8 72 L 24 10 L 40 50 L 56 10 L 72 72" fill="none" stroke="#1D9E75" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="24" y1="50" x2="32" y2="50" stroke="#1D9E75" stroke-width="6" stroke-linecap="round"/>
+  <line x1="48" y1="50" x2="56" y2="50" stroke="#1D9E75" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="40" cy="50" r="8" fill="#5DCAA5"/>
+</svg>
