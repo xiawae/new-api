@@ -63,7 +63,7 @@ function getServerAddress() {
   return window.location.origin;
 }
 
-function buildCCSwitchURL(app, name, models, apiKey) {
+export function buildCCSwitchURL(app, name, models, apiKey, options = {}) {
   const serverAddress = getServerAddress();
   const endpoint = app === 'codex' ? serverAddress + '/v1' : serverAddress;
   const params = new URLSearchParams();
@@ -77,6 +77,13 @@ function buildCCSwitchURL(app, name, models, apiKey) {
   }
   params.set('homepage', serverAddress);
   params.set('enabled', 'true');
+  // AdaCode: 用量查询脚本（CC Switch 每 N 分钟自动调一次返回 {isValid, remaining, unit}）
+  if (options.usageScript) {
+    params.set('configFormat', 'json');
+    params.set('usageEnabled', 'true');
+    params.set('usageScript', btoa(options.usageScript));
+    params.set('usageAutoInterval', String(options.usageAutoInterval || 30));
+  }
   return `ccswitch://v1/import?${params.toString()}`;
 }
 

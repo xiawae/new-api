@@ -34,7 +34,7 @@ import {
 } from '@douyinfe/semi-illustrations';
 import { Coins } from 'lucide-react';
 import { IconSearch } from '@douyinfe/semi-icons';
-import { API, timestamp2string } from '../../../helpers';
+import { API, timestamp2string, renderQuota } from '../../../helpers';
 import { isAdmin } from '../../../helpers/utils';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
 const { Text } = Typography;
@@ -54,6 +54,7 @@ const PAYMENT_METHOD_MAP = {
   waffo: 'Waffo',
   alipay: '支付宝',
   wxpay: '微信',
+  redemption: '兑换码',
 };
 
 const TopupHistoryModal = ({ visible, onCancel, t }) => {
@@ -175,7 +176,13 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
         title: t('订单号'),
         dataIndex: 'trade_no',
         key: 'trade_no',
-        render: (text) => <Text copyable>{text}</Text>,
+        render: (text, record) => {
+          if (record?.payment_method === 'redemption') {
+            const m = String(text || '').match(/redemption-(\d+)/);
+            return <Text>{m ? `${t('兑换码')} #${m[1]}` : t('兑换码')}</Text>;
+          }
+          return <Text copyable>{text}</Text>;
+        },
       },
       {
         title: t('支付方式'),
@@ -198,7 +205,7 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
           return (
             <span className='flex items-center gap-1'>
               <Coins size={16} />
-              <Text>{amount}</Text>
+              <Text>{renderQuota(amount, 2)}</Text>
             </span>
           );
         },

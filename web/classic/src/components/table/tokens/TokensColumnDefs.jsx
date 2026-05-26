@@ -383,32 +383,14 @@ const renderOperations = (
 
   return (
     <Space wrap>
-      <SplitButtonGroup
-        className='overflow-hidden'
-        aria-label={t('项目操作按钮组')}
+      {/* AdaCode: 仅保留"导入到 CCS"，直接触发 ccswitch deeplink */}
+      <Button
+        size='small'
+        type='primary'
+        onClick={() => onOpenLink('CC Switch', 'ccswitch', record)}
       >
-        <Button
-          size='small'
-          type='tertiary'
-          onClick={() => {
-            if (chatsArray.length === 0) {
-              showError(t('请联系管理员配置聊天链接'));
-            } else {
-              const first = chatsArray[0];
-              onOpenLink(first.name, first.value, record);
-            }
-          }}
-        >
-          {t('聊天')}
-        </Button>
-        <Dropdown trigger='click' position='bottomRight' menu={chatsArray}>
-          <Button
-            type='tertiary'
-            icon={<IconTreeTriangleDown />}
-            size='small'
-          ></Button>
-        </Dropdown>
-      </SplitButtonGroup>
+        {t('导入到 CCS')}
+      </Button>
 
       {record.status === 1 ? (
         <Button
@@ -497,12 +479,7 @@ export const getTokensColumns = ({
       key: 'quota_usage',
       render: (text, record) => renderQuotaUsage(text, record, t),
     },
-    {
-      title: t('分组'),
-      dataIndex: 'group',
-      key: 'group',
-      render: (text, record) => renderGroupColumn(text, record, t, groupRatios),
-    },
+    /* AdaCode: 隐藏分组列（只一个 default 分组） */
     {
       title: t('密钥'),
       key: 'token_key',
@@ -519,15 +496,40 @@ export const getTokensColumns = ({
           t,
         ),
     },
+    /* AdaCode: 隐藏可用模型、IP限制（普通用户用不到，新建表单也已隐藏） */
+    /* AdaCode: 4 列用量统计；total_quota 直接读 used_quota 字段，其它 3 列待后端 batch API 填充 record.usage_stats */
     {
-      title: t('可用模型'),
-      dataIndex: 'model_limits',
-      render: (text, record) => renderModelLimits(text, record, t),
+      title: t('总费用'),
+      key: 'total_cost',
+      render: (text, record) => (
+        <Tag color='blue' shape='circle'>
+          {renderQuota(record.used_quota || 0, 2)}
+        </Tag>
+      ),
     },
     {
-      title: t('IP限制'),
-      dataIndex: 'allow_ips',
-      render: (text) => renderAllowIps(text, t),
+      title: t('总 Token'),
+      key: 'total_tokens',
+      render: (text, record) => {
+        const v = record?.usage_stats?.total_tokens;
+        return <span>{v != null ? Number(v).toLocaleString() : '-'}</span>;
+      },
+    },
+    {
+      title: t('今日费用'),
+      key: 'today_cost',
+      render: (text, record) => {
+        const q = record?.usage_stats?.today_quota;
+        return <span>{q != null ? renderQuota(q, 2) : '-'}</span>;
+      },
+    },
+    {
+      title: t('今日 Token'),
+      key: 'today_tokens',
+      render: (text, record) => {
+        const v = record?.usage_stats?.today_tokens;
+        return <span>{v != null ? Number(v).toLocaleString() : '-'}</span>;
+      },
     },
     {
       title: t('创建时间'),

@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React from 'react';
 import { Button, Form } from '@douyinfe/semi-ui';
-import { IconSearch } from '@douyinfe/semi-icons';
+import { IconSearch, IconDownload } from '@douyinfe/semi-icons';
 
 import { DATE_RANGE_PRESETS } from '../../../constants/console.constants';
 
@@ -32,6 +32,8 @@ const LogsFilters = ({
   setLogType,
   loading,
   isAdminUser,
+  exportCSV,
+  exporting,
   t,
 }) => {
   return (
@@ -84,23 +86,27 @@ const LogsFilters = ({
             size='small'
           />
 
-          <Form.Input
-            field='group'
-            prefix={<IconSearch />}
-            placeholder={t('分组')}
-            showClear
-            pure
-            size='small'
-          />
+          {isAdminUser && (
+            <Form.Input
+              field='group'
+              prefix={<IconSearch />}
+              placeholder={t('分组')}
+              showClear
+              pure
+              size='small'
+            />
+          )}
 
-          <Form.Input
-            field='request_id'
-            prefix={<IconSearch />}
-            placeholder={t('Request ID')}
-            showClear
-            pure
-            size='small'
-          />
+          {isAdminUser && (
+            <Form.Input
+              field='request_id'
+              prefix={<IconSearch />}
+              placeholder={t('Request ID')}
+              showClear
+              pure
+              size='small'
+            />
+          )}
 
           {isAdminUser && (
             <>
@@ -143,7 +149,9 @@ const LogsFilters = ({
               size='small'
             >
               <Form.Select.Option value='0'>{t('全部')}</Form.Select.Option>
-              <Form.Select.Option value='1'>{t('充值')}</Form.Select.Option>
+              {isAdminUser && (
+                <Form.Select.Option value='1'>{t('充值')}</Form.Select.Option>
+              )}
               <Form.Select.Option value='2'>{t('消费')}</Form.Select.Option>
               <Form.Select.Option value='3'>{t('管理')}</Form.Select.Option>
               <Form.Select.Option value='4'>{t('系统')}</Form.Select.Option>
@@ -175,6 +183,15 @@ const LogsFilters = ({
               size='small'
             >
               {t('重置')}
+            </Button>
+            <Button
+              type='tertiary'
+              icon={<IconDownload />}
+              onClick={() => exportCSV && exportCSV()}
+              loading={exporting}
+              size='small'
+            >
+              {t('导出 CSV')}
             </Button>
             <Button
               type='tertiary'

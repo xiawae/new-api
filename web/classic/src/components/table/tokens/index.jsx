@@ -42,14 +42,39 @@ import CCSwitchModal from './modals/CCSwitchModal';
 import { useTokensData } from '../../../hooks/tokens/useTokensData';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
 import { createCardProPagination } from '../../../helpers/utils';
+import StatsCards from '../../../pages/Token/StatsCards';
+import { quotaToDisplayAmount } from '../../../helpers/quota';
 
 function TokensPage() {
   // Define the function first, then pass it into the hook to avoid TDZ errors
   const openFluentNotificationRef = useRef(null);
   const openCCSwitchModalRef = useRef(null);
+
+  // AdaCode: Dashboard stats — 跟随 token 列表 refresh 自动重拉
+  const [dashboardStats, setDashboardStats] = useState(null);
+  const fetchDashboard = async () => {
+    console.log('🎯 [AdaCode] fetchDashboard called');
+    try {
+      const res = await API.get('/api/user/self/dashboard', {
+        skipErrorHandler: true,
+      });
+      console.log('🎯 [AdaCode] dashboard response:', res?.data);
+      if (res.data && res.data.success) {
+        const d = res.data.data || {};
+        setDashboardStats({
+          total_keys: d.total_keys || 0,
+          active_keys: d.active_keys || 0,
+          today_calls: d.today_calls || 0,
+          month_cost: quotaToDisplayAmount(d.month_quota || 0),
+        });
+      }
+    } catch (_) {}
+  };
+
   const tokensData = useTokensData(
     (key) => openFluentNotificationRef.current?.(key),
     (key) => openCCSwitchModalRef.current?.(key),
+    fetchDashboard, // token 列表每次加载完成后自动刷新 stats
   );
   const isMobile = useIsMobile();
   const latestRef = useRef({
@@ -377,6 +402,9 @@ function TokensPage() {
 
   return (
     <>
+      {/* AdaCode: 顶部统计卡片，跟随 useTokensData.loadTokens 自动刷新 */}
+      <StatsCards stats={dashboardStats} />
+
       <EditTokenModal
         refresh={refresh}
         editingToken={editingToken}

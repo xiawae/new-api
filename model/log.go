@@ -537,3 +537,80 @@ func DeleteOldLog(ctx context.Context, targetTimestamp int64, limit int) (int64,
 
 	return total, nil
 }
+
+// ===== AdaCode: 用户 Dashboard 与 Token 批量用量统计 =====
+
+type UserDashboardStats struct {
+	TotalKeys  int64 `json:"total_keys"`
+	ActiveKeys int64 `json:"active_keys"`
+	TodayCalls int64 `json:"today_calls"`
+	MonthQuota int64 `json:"month_quota"`
+}
+
+type TokenUsageStats struct {
+	TokenId     int64 `json:"token_id"`
+	TotalTokens int64 `json:"total_tokens"`
+	TodayQuota  int64 `json:"today_quota"`
+	TodayTokens int64 `json:"today_tokens"`
+}
+
+func GetUserDashboardStats(userId int) (*UserDashboardStats, error) {
+	stats := &UserDashboardStats{}
+	now := time.Now()
+	sevenDaysAgo := now.AddDate(0, 0, -7).Unix()
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).Unix()
+
+	if err := DB.Model(&Token{}).Where("user_id = ?", userId).Count(&stats.TotalKeys).Error; err != nil {
+		return nil, err
+	}
+
+	var activeRow struct {
+		Cnt int64
+	}
+	if err := LOG_DB.Table("logs").
+		Select("COUNT(DISTINCT token_id) AS cnt").
+		Where("user_id = ? AND type = ? AND created_at >= ?", userId, LogTypeConsume, sevenDaysAgo).
+		Scan(&activeRow).Error; err != nil {
+		return nil, err
+	}
+	stats.ActiveKeys = activeRow.Cnt
+
+	if err := LOG_DB.Table("logs").
+		Where("user_id = ? AND type = ? AND created_at >= ?", userId, LogTypeConsume, todayStart).
+		Count(&stats.TodayCalls).Error; err != nil {
+		return nil, err
+	}
+
+	var monthRow struct {
+		Total int64
+	}
+	if err := LOG_DB.Table("logs").
+		Select("COALESCE(SUM(quota), 0) AS total").
+		Where("user_id = ? AND type = ? AND created_at >= ?", userId, LogTypeConsume, monthStart).
+		Scan(&monthRow).Error; err != nil {
+		return nil, err
+	}
+	stats.MonthQuota = monthRow.Total
+
+	return stats, nil
+}
+
+func GetUserTokensStats(userId int) ([]TokenUsageStats, error) {
+	now := time.Now()
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+
+	var results []TokenUsageStats
+	if err := LOG_DB.Table("logs").
+		Select(`token_id,
+			COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS total_tokens,
+			COALESCE(SUM(CASE WHEN created_at >= ? THEN quota ELSE 0 END), 0) AS today_quota,
+			COALESCE(SUM(CASE WHEN created_at >= ? THEN prompt_tokens + completion_tokens ELSE 0 END), 0) AS today_tokens`,
+			todayStart, todayStart).
+		Where("user_id = ? AND type = ?", userId, LogTypeConsume).
+		Group("token_id").
+		Scan(&results).Error; err != nil {
+		return nil, err
+	}
+	return results, nil
+}

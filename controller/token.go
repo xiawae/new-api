@@ -147,6 +147,12 @@ func GetTokenUsage(c *gin.Context) {
 		expiredAt = 0
 	}
 
+	// AdaCode: 同时返回账号剩余额度（CC Switch 用 min(key, account) 显示真实可用额度）
+	var userRemainQuota int64 = 0
+	if user, uerr := model.GetUserById(token.UserId, false); uerr == nil && user != nil {
+		userRemainQuota = int64(user.Quota)
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"code":    true,
 		"message": "ok",
@@ -157,6 +163,7 @@ func GetTokenUsage(c *gin.Context) {
 			"total_used":           token.UsedQuota,
 			"total_available":      token.RemainQuota,
 			"unlimited_quota":      token.UnlimitedQuota,
+			"user_remain_quota":    userRemainQuota,
 			"model_limits":         token.GetModelLimitsMap(),
 			"model_limits_enabled": token.ModelLimitsEnabled,
 			"expires_at":           expiredAt,

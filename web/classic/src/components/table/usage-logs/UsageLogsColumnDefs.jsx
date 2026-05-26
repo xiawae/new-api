@@ -367,6 +367,9 @@ function getPromptCacheSummary(other) {
   return {
     cacheReadTokens,
     cacheWriteTokens,
+    cacheCreationTokens5m,
+    cacheCreationTokens1h,
+    hasSplitCacheCreation,
   };
 }
 
@@ -424,7 +427,10 @@ function renderCompactDetailSummary(summarySegments) {
   );
 }
 
-function getUsageLogDetailSummary(record, text, billingDisplayMode, t) {
+function getUsageLogDetailSummary(record, text, billingDisplayMode, t, isAdminUser) {
+  if (!isAdminUser) {
+    return null;
+  }
   const other = getLogOther(record.other);
 
   if (record.type === 6) {
@@ -742,7 +748,7 @@ export const getLogsColumns = ({
       dataIndex: 'prompt_tokens',
       render: (text, record, index) => {
         const other = getLogOther(record.other);
-        const cacheSummary = getPromptCacheSummary(other);
+        const cacheSummary = isAdminUser ? getPromptCacheSummary(other) : null;
         const hasCacheRead = (cacheSummary?.cacheReadTokens || 0) > 0;
         const hasCacheWrite = (cacheSummary?.cacheWriteTokens || 0) > 0;
         let cacheText = '';
@@ -798,6 +804,75 @@ export const getLogsColumns = ({
           <>{<span> {text} </span>}</>
         ) : (
           <></>
+        );
+      },
+    },
+    {
+      key: COLUMN_KEYS.CACHE_READ,
+      title: t('缓存读取'),
+      dataIndex: 'cache_read_tokens',
+      render: (text, record, index) => {
+        if (
+          !(
+            record.type === 0 ||
+            record.type === 2 ||
+            record.type === 5 ||
+            record.type === 6
+          )
+        ) {
+          return <></>;
+        }
+        const other = getLogOther(record.other);
+        const summary = getPromptCacheSummary(other);
+        const value = summary?.cacheReadTokens || 0;
+        return value > 0 ? <span>{value}</span> : <></>;
+      },
+    },
+    {
+      key: COLUMN_KEYS.CACHE_WRITE,
+      title: t('缓存创建'),
+      dataIndex: 'cache_write_tokens',
+      render: (text, record, index) => {
+        if (
+          !(
+            record.type === 0 ||
+            record.type === 2 ||
+            record.type === 5 ||
+            record.type === 6
+          )
+        ) {
+          return <></>;
+        }
+        const other = getLogOther(record.other);
+        const summary = getPromptCacheSummary(other);
+        const value = summary?.cacheWriteTokens || 0;
+        if (value <= 0) return <></>;
+        const splitText = summary?.hasSplitCacheCreation
+          ? `5m ${summary.cacheCreationTokens5m} · 1h ${summary.cacheCreationTokens1h}`
+          : '';
+        return (
+          <div
+            style={{
+              display: 'inline-flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              lineHeight: 1.2,
+            }}
+          >
+            <span>{value}</span>
+            {splitText ? (
+              <span
+                style={{
+                  marginTop: 2,
+                  fontSize: 11,
+                  color: 'var(--semi-color-text-2)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {splitText}
+              </span>
+            ) : null}
+          </div>
         );
       },
     },
@@ -910,6 +985,7 @@ export const getLogsColumns = ({
           text,
           billingDisplayMode,
           t,
+          isAdminUser,
         );
 
         if (!detailSummary) {
@@ -932,5 +1008,5 @@ export const getLogsColumns = ({
         return renderCompactDetailSummary(detailSummary.segments);
       },
     },
-  ];
+  ].filter((col) => isAdminUser || col.key !== COLUMN_KEYS.DETAILS);
 };

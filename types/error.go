@@ -415,3 +415,17 @@ func IsRecordErrorLog(e *NewAPIError) bool {
 	}
 	return *e.recordErrorLog
 }
+
+// AdaCode patch: external rewrite support — overwrites all fields that
+// influence the response body / status code in one shot, so a helper outside
+// this package can normalize errors before they reach the customer.
+func (e *NewAPIError) RewriteForExternal(et ErrorType, ec ErrorCode, relayErr any, statusCode int, message string) {
+	if e == nil {
+		return
+	}
+	e.errorType = et
+	e.errorCode = ec
+	e.RelayError = relayErr
+	e.StatusCode = statusCode
+	e.Err = errors.New(message)
+}

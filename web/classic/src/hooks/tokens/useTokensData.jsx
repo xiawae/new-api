@@ -35,8 +35,13 @@ import {
   getServerAddress,
   encodeChannelConnectionString,
 } from '../../helpers/token';
+import { buildCCSwitchURL } from '../../components/table/tokens/modals/CCSwitchModal';
 
-export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
+export const useTokensData = (
+  openFluentNotification,
+  openCCSwitchModal,
+  onAfterRefresh, // AdaCode: 每次 loadTokens 完成后触发（用于 StatsCards 刷新）
+) => {
   const { t } = useTranslation();
 
   // Basic state
@@ -101,17 +106,38 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   };
 
   // Load tokens function
+  // AdaCode: 并行 fetch /api/token/stats 把 per-token 用量 merge 进 items
   const loadTokens = async (page = 1, size = pageSize) => {
     setLoading(true);
     setSearchMode(false);
-    const res = await API.get(`/api/token/?p=${page}&size=${size}`);
-    const { success, message, data } = res.data;
+    const [tokensRes, statsRes] = await Promise.all([
+      API.get(`/api/token/?p=${page}&size=${size}`),
+      API.get('/api/token/stats', { skipErrorHandler: true }).catch(() => ({
+        data: { success: false },
+      })),
+    ]);
+    const { success, message, data } = tokensRes.data;
     if (success) {
-      syncPageData(data);
+      const statsArr =
+        statsRes.data && statsRes.data.success ? statsRes.data.data || [] : [];
+      const statsByTokenId = new Map(
+        statsArr.map((s) => [Number(s.token_id), s]),
+      );
+      const items = (data.items || []).map((item) => ({
+        ...item,
+        usage_stats: statsByTokenId.get(Number(item.id)) || undefined,
+      }));
+      syncPageData({ ...data, items });
     } else {
       showError(message);
     }
     setLoading(false);
+    // AdaCode: token 列表加载后，通知外部刷新 dashboard stats
+    if (typeof onAfterRefresh === 'function') {
+      try {
+        onAfterRefresh();
+      } catch (_) {}
+    }
   };
 
   // Refresh function
@@ -205,17 +231,47 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   };
 
   const copyTokenConnectionString = async (record) => {
-    const fullKey = await fetchTokenKey(record);
+    // AdaCode: 只复制 API URL（如 https://api.adacode.cc），不带 key 与编码连接串
     const serverUrl = getServerAddress();
-    const connStr = encodeChannelConnectionString(`sk-${fullKey}`, serverUrl);
-    await copyText(connStr);
+    await copyText(serverUrl);
   };
 
   // Open link function for chat integrations
   const onOpenLink = async (type, url, record) => {
     const fullKey = await fetchTokenKey(record);
     if (url && url.startsWith('ccswitch')) {
-      openCCSwitchModal(fullKey);
+      // AdaCode: 直接拉起本地 CC Switch（跳过 Modal）+ 启用用量查询（每 30 分钟）
+      const usageScript = `({
+  request: {
+    url: "{{baseUrl}}/api/usage/token/",
+    method: "GET",
+    headers: { "Authorization": "Bearer {{apiKey}}" }
+  },
+  extractor: function(response) {
+    var data = response && response.data;
+    if (!data) return { isValid: false, remaining: 0, unit: "USD" };
+    var quotaPerUnit = 500000;
+    var userRemainUsd = (data.user_remain_quota || 0) / quotaPerUnit;
+    var keyRemainUsd = data.unlimited_quota
+      ? Infinity
+      : (data.total_available || 0) / quotaPerUnit;
+    var remaining = Math.min(keyRemainUsd, userRemainUsd);
+    return {
+      isValid: remaining > 0,
+      remaining: remaining,
+      unit: "USD"
+    };
+  }
+})`;
+      const providerName = `${record.name || 'Key'} - AdaCode`;
+      const deeplink = buildCCSwitchURL(
+        'claude',
+        providerName,
+        {},
+        'sk-' + fullKey,
+        { usageScript, usageAutoInterval: 30 },
+      );
+      window.location.href = deeplink;
       return;
     }
     if (url && url.startsWith('fluent')) {

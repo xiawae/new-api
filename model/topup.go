@@ -3,6 +3,9 @@ package model
 import (
 	"errors"
 	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -165,69 +168,121 @@ func topUpQueryCutoff() int64 {
 	return common.GetTimestamp() - topUpQueryWindowSeconds
 }
 
-func GetUserTopUps(userId int, pageInfo *common.PageInfo) (topups []*TopUp, total int64, err error) {
-	// Start transaction
-	tx := DB.Begin()
-	if tx.Error != nil {
-		return nil, 0, tx.Error
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
+var redemptionLogIDPattern = regexp.MustCompile(`(\d+)`)
 
+// buildRedemptionTopUps 把 logs(type=LogTypeTopup) 里的兑换码充值反查 redemptions.quota，
+// 转成"伪 TopUp"列表。userId<=0 时返回所有用户。返回结果未排序，未分页。
+func buildRedemptionTopUps(userId int, cutoff int64) ([]*TopUp, error) {
+	var logs []*Log
+	query := LOG_DB.Where("type = ? AND content LIKE ?", LogTypeTopup, "%兑换码ID%").
+		Where("created_at >= ?", cutoff)
+	if userId > 0 {
+		query = query.Where("user_id = ?", userId)
+	}
+	if err := query.Find(&logs).Error; err != nil {
+		return nil, err
+	}
+
+	result := make([]*TopUp, 0, len(logs))
+	for _, log := range logs {
+		idx := lastIndexOf(log.Content, "兑换码ID")
+		if idx < 0 {
+			continue
+		}
+		m := redemptionLogIDPattern.FindString(log.Content[idx:])
+		if m == "" {
+			continue
+		}
+		rid, err := strconv.Atoi(m)
+		if err != nil || rid <= 0 {
+			continue
+		}
+		var quota int64
+		row := DB.Unscoped().Model(&Redemption{}).Select("quota").Where("id = ?", rid).Row()
+		if err := row.Scan(&quota); err != nil {
+			continue
+		}
+		money, _ := decimal.NewFromInt(quota).
+			Div(decimal.NewFromFloat(common.QuotaPerUnit)).
+			Float64()
+		result = append(result, &TopUp{
+			Id:            -log.Id,
+			UserId:        log.UserId,
+			Amount:        quota,
+			Money:         money,
+			TradeNo:       fmt.Sprintf("redemption-%d", rid),
+			PaymentMethod: "redemption",
+			CreateTime:    log.CreatedAt,
+			CompleteTime:  log.CreatedAt,
+			Status:        common.TopUpStatusSuccess,
+		})
+	}
+	return result, nil
+}
+
+func lastIndexOf(s, sub string) int {
+	last := -1
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			last = i
+		}
+	}
+	return last
+}
+
+func GetUserTopUps(userId int, pageInfo *common.PageInfo) (topups []*TopUp, total int64, err error) {
 	cutoff := topUpQueryCutoff()
 
-	// Get total count within transaction
-	err = tx.Model(&TopUp{}).Where("user_id = ? AND create_time >= ?", userId, cutoff).Count(&total).Error
-	if err != nil {
-		tx.Rollback()
+	var realTopUps []*TopUp
+	if err = DB.Where("user_id = ? AND create_time >= ?", userId, cutoff).
+		Order("id desc").Find(&realTopUps).Error; err != nil {
 		return nil, 0, err
 	}
 
-	// Get paginated topups within same transaction
-	err = tx.Where("user_id = ? AND create_time >= ?", userId, cutoff).Order("id desc").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&topups).Error
-	if err != nil {
-		tx.Rollback()
-		return nil, 0, err
+	redemptionTopUps, rerr := buildRedemptionTopUps(userId, cutoff)
+	if rerr != nil {
+		common.SysError("failed to build redemption topups: " + rerr.Error())
 	}
 
-	// Commit transaction
-	if err = tx.Commit().Error; err != nil {
-		return nil, 0, err
-	}
+	merged := append(realTopUps, redemptionTopUps...)
+	sort.Slice(merged, func(i, j int) bool {
+		return merged[i].CreateTime > merged[j].CreateTime
+	})
 
-	return topups, total, nil
+	return paginateTopUps(merged, pageInfo), int64(len(merged)), nil
 }
 
 // GetAllTopUps 获取全平台的充值记录（管理员使用，不限制时间窗口）
 func GetAllTopUps(pageInfo *common.PageInfo) (topups []*TopUp, total int64, err error) {
-	tx := DB.Begin()
-	if tx.Error != nil {
-		return nil, 0, tx.Error
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
-
-	if err = tx.Model(&TopUp{}).Count(&total).Error; err != nil {
-		tx.Rollback()
+	var realTopUps []*TopUp
+	if err = DB.Order("id desc").Find(&realTopUps).Error; err != nil {
 		return nil, 0, err
 	}
 
-	if err = tx.Order("id desc").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&topups).Error; err != nil {
-		tx.Rollback()
-		return nil, 0, err
+	redemptionTopUps, rerr := buildRedemptionTopUps(0, 0)
+	if rerr != nil {
+		common.SysError("failed to build redemption topups: " + rerr.Error())
 	}
 
-	if err = tx.Commit().Error; err != nil {
-		return nil, 0, err
-	}
+	merged := append(realTopUps, redemptionTopUps...)
+	sort.Slice(merged, func(i, j int) bool {
+		return merged[i].CreateTime > merged[j].CreateTime
+	})
 
-	return topups, total, nil
+	return paginateTopUps(merged, pageInfo), int64(len(merged)), nil
+}
+
+func paginateTopUps(items []*TopUp, pageInfo *common.PageInfo) []*TopUp {
+	startIdx := pageInfo.GetStartIdx()
+	pageSize := pageInfo.GetPageSize()
+	if startIdx >= len(items) {
+		return []*TopUp{}
+	}
+	endIdx := startIdx + pageSize
+	if endIdx > len(items) {
+		endIdx = len(items)
+	}
+	return items[startIdx:endIdx]
 }
 
 // searchTopUpCountHardLimit 搜索充值记录时 COUNT 的安全上限，

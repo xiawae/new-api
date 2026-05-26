@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import TokensTable from '../../components/table/tokens';
 
+// AdaCode: StatsCards 渲染移到 TokensTable 内部，跟随 token CRUD 自动联动刷新
 const Token = () => {
   return (
     <div className='mt-[60px] px-2'>

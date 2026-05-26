@@ -58,6 +58,8 @@ export const useLogsData = () => {
     USE_TIME: 'use_time',
     PROMPT: 'prompt',
     COMPLETION: 'completion',
+    CACHE_READ: 'cache_read',
+    CACHE_WRITE: 'cache_write',
     COST: 'cost',
     RETRY: 'retry',
     IP: 'ip',
@@ -115,16 +117,18 @@ export const useLogsData = () => {
       [COLUMN_KEYS.CHANNEL]: isAdminUser,
       [COLUMN_KEYS.USERNAME]: isAdminUser,
       [COLUMN_KEYS.TOKEN]: true,
-      [COLUMN_KEYS.GROUP]: true,
+      [COLUMN_KEYS.GROUP]: isAdminUser,
       [COLUMN_KEYS.TYPE]: true,
       [COLUMN_KEYS.MODEL]: true,
       [COLUMN_KEYS.USE_TIME]: true,
       [COLUMN_KEYS.PROMPT]: true,
       [COLUMN_KEYS.COMPLETION]: true,
+      [COLUMN_KEYS.CACHE_READ]: !isAdminUser,
+      [COLUMN_KEYS.CACHE_WRITE]: !isAdminUser,
       [COLUMN_KEYS.COST]: true,
       [COLUMN_KEYS.RETRY]: isAdminUser,
-      [COLUMN_KEYS.IP]: true,
-      [COLUMN_KEYS.DETAILS]: true,
+      [COLUMN_KEYS.IP]: isAdminUser,
+      [COLUMN_KEYS.DETAILS]: isAdminUser,
     };
   };
 
@@ -144,6 +148,11 @@ export const useLogsData = () => {
         merged[COLUMN_KEYS.CHANNEL] = false;
         merged[COLUMN_KEYS.USERNAME] = false;
         merged[COLUMN_KEYS.RETRY] = false;
+        merged[COLUMN_KEYS.DETAILS] = false;
+        merged[COLUMN_KEYS.GROUP] = false;
+        merged[COLUMN_KEYS.IP] = false;
+        merged[COLUMN_KEYS.CACHE_READ] = true;
+        merged[COLUMN_KEYS.CACHE_WRITE] = true;
       }
 
       return merged;
@@ -380,6 +389,9 @@ export const useLogsData = () => {
     for (let i = 0; i < logs.length; i++) {
       logs[i].timestamp2string = timestamp2string(logs[i].created_at);
       logs[i].key = logs[i].id;
+      if (!isAdminUser) {
+        continue;
+      }
       let other = getLogOther(logs[i].other);
       let expandDataLocal = [];
 
@@ -426,7 +438,7 @@ export const useLogsData = () => {
         });
       }
       if (logs[i].type === 2) {
-        if (other?.billing_mode !== 'tiered_expr') {
+        if (isAdminUser && other?.billing_mode !== 'tiered_expr') {
           expandDataLocal.push({
             key: t('日志详情'),
             value: other?.claude
@@ -469,7 +481,7 @@ export const useLogsData = () => {
           Boolean(other?.violation_fee_marker);
 
         let content = '';
-        if (!isViolationFeeLog && other?.billing_mode !== 'tiered_expr') {
+        if (isAdminUser && !isViolationFeeLog && other?.billing_mode !== 'tiered_expr') {
           const logOpts = {
             ...other,
             prompt_tokens: logs[i].prompt_tokens,
@@ -497,7 +509,7 @@ export const useLogsData = () => {
             value: other.reasoning_effort,
           });
         }
-        if (other?.billing_mode === 'tiered_expr' && other?.expr_b64) {
+        if (isAdminUser && other?.billing_mode === 'tiered_expr' && other?.expr_b64) {
           expandDataLocal.push({
             key: t('计费过程'),
             value: renderTieredModelPrice({
@@ -760,7 +772,9 @@ export const useLogsData = () => {
     const res = await API.get(url);
     const { success, message, data } = res.data;
     if (success) {
-      const newPageData = data.items;
+      const newPageData = isAdminUser
+        ? data.items
+        : (data.items || []).filter((item) => item.type !== 1);
       setActivePage(data.page);
       setPageSize(data.page_size);
       setLogCount(data.total);
@@ -794,6 +808,183 @@ export const useLogsData = () => {
     setActivePage(1);
     handleEyeClick();
     await loadLogs(1, pageSize);
+  };
+
+  const [exporting, setExporting] = useState(false);
+
+  // Export current filtered logs to CSV
+  const exportCSV = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const {
+        username,
+        token_name,
+        model_name,
+        start_timestamp,
+        end_timestamp,
+        channel,
+        group,
+        request_id,
+        logType: formLogType,
+      } = getFormValues();
+      const currentLogType =
+        formLogType !== undefined ? formLogType : logType;
+      const localStartTimestamp = Date.parse(start_timestamp) / 1000;
+      const localEndTimestamp = Date.parse(end_timestamp) / 1000;
+
+      const buildUrl = (page, ps) =>
+        isAdminUser
+          ? `/api/log/?p=${page}&page_size=${ps}&type=${currentLogType}&username=${username}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&channel=${channel}&group=${group}&request_id=${request_id}`
+          : `/api/log/self/?p=${page}&page_size=${ps}&type=${currentLogType}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&group=${group}&request_id=${request_id}`;
+
+      const PAGE_SIZE = 100;
+      const HARD_LIMIT = 10000;
+      const collected = [];
+      let page = 1;
+      while (collected.length < HARD_LIMIT) {
+        const res = await API.get(encodeURI(buildUrl(page, PAGE_SIZE)));
+        if (!res?.data?.success) {
+          showError(res?.data?.message || t('导出失败'));
+          return;
+        }
+        const items = res.data.data?.items || [];
+        for (const item of items) {
+          if (!isAdminUser && item.type === 1) continue;
+          collected.push(item);
+        }
+        if (items.length < PAGE_SIZE) break;
+        page += 1;
+      }
+
+      if (collected.length === 0) {
+        showError(t('没有可导出的数据'));
+        return;
+      }
+
+      const LOG_TYPE_LABELS = {
+        1: t('充值'),
+        2: t('消费'),
+        3: t('管理'),
+        4: t('系统'),
+        5: t('错误'),
+        6: t('退款'),
+      };
+      const fmtTokens = (n) => (n && n > 0 ? n : '');
+      const cacheRead = (other) => fmtTokens(other?.cache_tokens || 0);
+      const cacheWrite = (other) => {
+        const c5 = other?.cache_creation_tokens_5m || 0;
+        const c1 = other?.cache_creation_tokens_1h || 0;
+        if (c5 > 0 || c1 > 0) return c5 + c1;
+        return fmtTokens(other?.cache_creation_tokens || 0);
+      };
+
+      const headers = isAdminUser
+        ? [
+            t('时间'),
+            t('渠道'),
+            t('用户'),
+            'Key',
+            t('分组'),
+            t('类型'),
+            t('模型'),
+            t('用时(秒)'),
+            t('首字(秒)'),
+            t('输入'),
+            t('输出'),
+            t('缓存读取'),
+            t('缓存创建'),
+            t('IP'),
+            t('花费'),
+            t('详情'),
+          ]
+        : [
+            t('时间'),
+            'Key',
+            t('类型'),
+            t('模型'),
+            t('用时(秒)'),
+            t('首字(秒)'),
+            t('输入'),
+            t('输出'),
+            t('缓存读取'),
+            t('缓存创建'),
+            t('花费'),
+          ];
+
+      const rows = collected.map((item) => {
+        const other = getLogOther(item.other);
+        const useTime = item.use_time || 0;
+        const frt = other?.frt ? Number(other.frt) / 1000 : '';
+        const time = timestamp2string(item.created_at);
+        const cost = renderQuota(item.quota || 0, 6);
+        const promptTokens = fmtTokens(item.prompt_tokens || 0);
+        const completionTokens = fmtTokens(item.completion_tokens || 0);
+        const typeLabel = LOG_TYPE_LABELS[item.type] ?? '';
+        if (isAdminUser) {
+          return [
+            time,
+            item.channel ?? '',
+            item.username ?? '',
+            item.token_name ?? '',
+            item.group ?? '',
+            typeLabel,
+            item.model_name ?? '',
+            useTime,
+            frt,
+            promptTokens,
+            completionTokens,
+            cacheRead(other),
+            cacheWrite(other),
+            item.ip ?? '',
+            cost,
+            (item.content ?? '').toString().replace(/[\r\n]+/g, ' '),
+          ];
+        }
+        return [
+          time,
+          item.token_name ?? '',
+          typeLabel,
+          item.model_name ?? '',
+          useTime,
+          frt,
+          promptTokens,
+          completionTokens,
+          cacheRead(other),
+          cacheWrite(other),
+          cost,
+        ];
+      });
+
+      const escape = (v) => {
+        const s = v === null || v === undefined ? '' : String(v);
+        if (/["\r\n,]/.test(s)) {
+          return `"${s.replace(/"/g, '""')}"`;
+        }
+        return s;
+      };
+      const csv =
+        '﻿' +
+        [headers, ...rows]
+          .map((r) => r.map(escape).join(','))
+          .join('\r\n');
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const fname = `usage-logs-${timestamp2string(localStartTimestamp).replace(/[^\d]/g, '')}-${timestamp2string(localEndTimestamp).replace(/[^\d]/g, '')}.csv`;
+      a.href = url;
+      a.download = fname;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showSuccess(`${t('已导出')} ${collected.length} ${t('条记录')}`);
+    } catch (e) {
+      showError(e?.message || t('导出失败'));
+    } finally {
+      setExporting(false);
+    }
   };
 
   // Copy text function
@@ -845,6 +1036,8 @@ export const useLogsData = () => {
     logType,
     stat,
     isAdminUser,
+    exportCSV,
+    exporting,
 
     // Form state
     formApi,

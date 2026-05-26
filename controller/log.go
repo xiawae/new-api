@@ -171,3 +171,33 @@ func DeleteHistoryLogs(c *gin.Context) {
 	})
 	return
 }
+
+// ===== AdaCode: 用户 Dashboard 与 Token 批量用量统计 =====
+
+func GetUserSelfDashboard(c *gin.Context) {
+	userId := c.GetInt("id")
+	stats, err := model.GetUserDashboardStats(userId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    stats,
+	})
+}
+
+func GetUserSelfTokenStats(c *gin.Context) {
+	userId := c.GetInt("id")
+	stats, err := model.GetUserTokensStats(userId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    stats,
+	})
+}
